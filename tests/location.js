@@ -50,7 +50,7 @@ const tag = dev ? 'phone' : 'desktop';
   ok(await p.locator('td[data-label="מיקום"]').count() === 0 && !(await p.isVisible('th[data-key="location"]')) && !(await p.isVisible('#locationSortBtn')), 'no column and no button while no item has a location (or it is not text)');
   await row('פלסטרים').locator('.edit-btn').click();
   const labels = await p.locator('#modalOverlay .modal > label, #modalOverlay .optional-sep').allTextContents();
-  ok(labels.map(l => l.split(' ')[0]).join() === 'שם,קטגוריה,תוקף,לא,כמות,מיקום,הערות' && labels.filter(l => l.includes('(לא חובה)')).length === 3, 'field order: required, separator, optional: ' + labels.join(' | '));
+  ok(labels.map(l => l.split(' ')[0]).join() === 'שם,קטגוריה,תוקף,,כמות,מיקום,הערות' && labels.filter(l => l.includes('(לא חובה)')).length === 3, 'field order: required, separator, optional: ' + labels.join(' | '));
   ok((await p.locator('#modalLocation option').allTextContents()).join() === 'ללא מיקום,+ מיקום חדש...', 'location list starts empty');
   await p.click('#modalSave'); await p.waitForTimeout(2500);
   ok(S.uploads <= 1 && item(JSON.parse(S.files[id].text), 'item_005').location === 7, 'saving without a change leaves an unknown value alone');
