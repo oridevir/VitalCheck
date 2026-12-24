@@ -39,7 +39,22 @@ const NOTE = 'נמצא במגירה השנייה <b>"דחוף"</b> & עוד\nל�
   ok(item(d, 'item_001').notes === NOTE, 'note saved, trimmed, with its line break');
   ok(JSON.stringify(item(d, 'item_002')) === JSON.stringify(kit.items[1]), 'other items unchanged, no notes field');
   ok(d.log[0].text.includes('נוספה הערה') && !JSON.stringify(d.log).includes('Medtechnica'), 'log records the change without the note text');
-  ok(await row('סליין 10 מ"ל').locator('.item-note').textContent() === NOTE && await p.locator('.item-note b').count() === 0, 'note shown under the name, as plain text');
+  const R = row('סליין 10 מ"ל');
+  ok(await p.locator('.note-btn').count() === 1 && await p.locator('.item-note').count() === 0, 'by default only a marker, on the item that has a note');
+  if (D) await p.screenshot({ path: `${D}/notes-marker-${dev ? 'phone' : 'desktop'}.png` });
+  let before = S.files[id].text;
+  await R.locator('.note-btn').click();
+  ok(await R.locator('.item-note').textContent() === NOTE && await p.locator('.item-note b').count() === 0, 'note shown on click, as plain text');
+  ok(await R.locator('.note-btn').evaluate(e => e === document.activeElement), 'keyboard focus stays on the marker');
+  await R.locator('.note-btn').click();
+  ok(await p.locator('.item-note').count() === 0 && (await saved()) && S.files[id].text === before, 'second click hides it; viewing changes nothing in the file');
+  await R.locator('.note-btn').click(); await R.locator('.note-pin').click(); d = await saved();
+  ok(item(d, 'item_001').notesPinned === true && await R.locator('.item-note').isVisible() && await R.locator('.note-pin').count() === 0, 'pinned: always shown, saved in the file');
+  await p.reload(); await p.waitForSelector('#tableBody tr');
+  ok(await R.locator('.item-note').isVisible(), 'still pinned after reopening');
+  await R.locator('.note-btn').click(); await R.locator('.note-pin').click(); d = await saved();
+  ok(!('notesPinned' in item(d, 'item_001')) && await p.locator('.item-note').count() === 0, 'unpinned: back to a marker only');
+  await R.locator('.note-btn').click(); await R.locator('.note-pin').click(); await saved();
   if (D) await p.screenshot({ path: `${D}/notes-list-${dev ? 'phone' : 'desktop'}.png` });
 
   await p.fill('#searchInput', 'medtech');
@@ -62,6 +77,13 @@ const NOTE = 'נמצא במגירה השנייה <b>"דחוף"</b> & עוד\nל�
   ok(d.items.find(i => i.name === 'מזרק').notes === 'חדש', 'new item with a note');
 
   await row('סליין 10 מ"ל').locator('.renew-btn').click();
+  ok(await p.inputValue('#renewNotes') === NOTE, 'renew window shows the note');
+  if (D) await p.screenshot({ path: `${D}/notes-renew-${dev ? 'phone' : 'desktop'}.png` });
+  await p.fill('#renewExpiry', '11/29'); await p.fill('#renewNotes', 'אחרי חידוש'); await p.click('#renewSave'); d = await saved();
+  ok(item(d, 'item_001').notes === 'אחרי חידוש' && d.log[0].text.includes('ההערה עודכנה') && !d.log[0].text.includes('אחרי'), 'note edited while renewing');
+  await p.click('#toastUndo'); d = await saved();
+  ok(item(d, 'item_001').notes === NOTE && item(d, 'item_001').notesPinned === true && item(d, 'item_001').expiry === '2028-06', 'undoing the renewal restores the note too');
+  await R.locator('.renew-btn').click();
   await p.fill('#renewExpiry', '12/29'); await p.click('#renewSave'); d = await saved();
   ok(item(d, 'item_001').expiry === '2029-12' && item(d, 'item_001').notes === NOTE, 'renewing keeps the note');
   await row('סליין 10 מ"ל').locator('.delete-btn').click(); await p.click('#dialogActions button.danger-fill'); d = await saved();
@@ -72,11 +94,13 @@ const NOTE = 'נמצא במגירה השנייה <b>"דחוף"</b> & עוד\nל�
   if (!(await p.isVisible('#fileMenuBtn'))) await p.click('#mobileToolbarToggle');
   await p.click('#fileMenuBtn');
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#excelBtn')]);
+  const xlsx = require('fs').readFileSync(await dl.path(), 'utf8');
+  ok(xlsx.includes('<t xml:space="preserve">הערות</t>') && xlsx.includes('להזמין אצל Medtechnica'), 'Excel export has a notes column');
   if (D) await dl.saveAs(`${D}/notes-${provider}.xlsx`);
 
   await edit('סליין 10 מ"ל', '   '); d = await saved();
-  ok(!('notes' in item(d, 'item_001')) && d.log[0].text.includes('ההערה נמחקה'), 'clearing the note removes the field');
-  const uploads = S.uploads, before = S.files[id].text;
+  ok(!('notes' in item(d, 'item_001')) && !('notesPinned' in item(d, 'item_001')) && d.log[0].text.includes('ההערה נמחקה'), 'clearing the note removes the field');
+  const uploads = S.uploads; before = S.files[id].text;
   await p.reload(); await p.waitForSelector('#tableBody tr');
   ok(S.uploads === uploads && S.files[id].text === before, 'reopening changes nothing');
   ok(!errs.length, 'no errors: ' + errs.join('; '));

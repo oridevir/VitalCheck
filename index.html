@@ -649,7 +649,11 @@
   }
 
   .modal textarea { display: block; height: auto; min-height: 64px; resize: vertical; font-family: inherit; line-height: 1.5; }
-  /* Optional note, small, under the item name */
+  /* Optional note: a small marker beside the item name. The text shows on click, or always when pinned */
+  .note-btn, .note-pin { font-family: inherit; font-size: 12px; font-weight: 500; line-height: 1.3; color: var(--navy); background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px 9px; cursor: pointer; white-space: nowrap; }
+  .note-btn { margin-inline-start: 8px; vertical-align: middle; }
+  .note-btn[aria-expanded="true"] { border-color: var(--teal); }
+  .note-pin { margin-top: 6px; }
   .item-note { margin-top: 3px; font-size: 12.5px; font-weight: 400; line-height: 1.5; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
   .modal .modal-actions {
     margin-top: 22px;
@@ -879,6 +883,7 @@
     }
 
     /* Modal */
+    .note-btn, .note-pin { padding: 8px 12px; }
     .modal { width: calc(100vw - 20px); max-height: 90vh; overflow-y: auto; }
 
     /* Summary footer: same flowing row style as desktop, just wrapping */
@@ -1122,6 +1127,8 @@
     <input type="text" id="renewExpiry" placeholder="MM/YY" inputmode="numeric" maxlength="5" />
     <label for="renewQuantity">כמות (לא חובה)</label>
     <input type="text" id="renewQuantity" inputmode="numeric" maxlength="4" />
+    <label for="renewNotes">הערות (לא חובה)</label>
+    <textarea id="renewNotes" rows="2" maxlength="300"></textarea>
     <div class="modal-actions">
       <button id="renewCancel">ביטול</button>
       <button class="primary" id="renewSave">שמירה</button>
@@ -1355,9 +1362,19 @@ function itemLabel(i) {
   return `"${i.name}"` + (i.expiry ? ` (${formatExpiryShort(i.expiry)})` : '');
 }
 // Optional free text on an item (item.notes); the field exists only when there is a note
+// item.notesPinned (true or absent): the note always shows in the list
 function noteOf(i) {
   return typeof i.notes === 'string' ? i.notes.replace(/\r\n?/g, '\n').trim() : '';
 }
+// Puts new text in the item's note. Returns what to write in the log: only that it changed, not what it says
+function setNote(item, text) {
+  const old = noteOf(item), notes = noteOf({ notes: text });
+  if (old === notes) return '';
+  if (notes) item.notes = notes;
+  else { delete item.notes; delete item.notesPinned; }
+  return !old ? 'נוספה הערה' : !notes ? 'ההערה נמחקה' : 'ההערה עודכנה';
+}
+const openNotes = new Set();   // ids of notes opened by a click (this window only, not saved)
 let categories = ['כללי'];
 let customTitleText = 'התיק שלי';
 let fileHandle = null;
@@ -1500,6 +1517,44 @@ function getVisibleItems() {
   return filtered;
 }
 
+// The note marker beside the name, and the note itself when it is open or pinned
+function addNoteTo(td, item) {
+  const pinned = item.notesPinned === true, open = openNotes.has(item.id);
+  const redraw = cls => {
+    render();
+    const again = document.getElementById(`note-${item.id}`);
+    const row = again && again.closest('tr');
+    (row && (row.querySelector(cls) || row.querySelector('.note-btn')) || searchInput).focus({ preventScroll: true });
+  };
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'note-btn';
+  btn.id = `note-${item.id}`;
+  btn.textContent = '📝 הערה';
+  btn.setAttribute('aria-label', `הערה: ${item.name}`);
+  btn.setAttribute('aria-expanded', String(open));
+  btn.onclick = () => { if (open) openNotes.delete(item.id); else openNotes.add(item.id); redraw('.note-btn'); };
+  td.appendChild(btn);
+  if (!open && !pinned) return;
+  const text = document.createElement('div');
+  text.className = 'item-note';
+  text.dir = 'auto';
+  text.textContent = noteOf(item);
+  td.appendChild(text);
+  if (!open) return;
+  const pin = document.createElement('button');
+  pin.type = 'button';
+  pin.className = 'note-pin';
+  pin.textContent = pinned ? 'הסתר מהרשימה' : '📌 הצג תמיד ברשימה';
+  pin.onclick = () => {
+    if (pinned) delete item.notesPinned; else item.notesPinned = true;
+    openNotes.delete(item.id);
+    redraw('.note-btn');
+    autoSave();
+  };
+  td.appendChild(pin);
+}
+
 function render() {
   const filtered = getVisibleItems();
   tableBody.innerHTML = '';
@@ -1516,14 +1571,7 @@ function render() {
     const tdName = document.createElement('td');
     tdName.setAttribute('data-label', 'שם הפריט');
     tdName.textContent = item.name;
-    const note = noteOf(item);
-    if (note) {
-      const noteEl = document.createElement('div');
-      noteEl.className = 'item-note';
-      noteEl.dir = 'auto';
-      noteEl.textContent = note;
-      tdName.appendChild(noteEl);
-    }
+    if (noteOf(item)) addNoteTo(tdName, item);
 
     const tdQty = document.createElement('td');
     tdQty.setAttribute('data-label', 'כמות');
@@ -1804,7 +1852,6 @@ document.getElementById('modalSave').onclick = async () => {
     editingId = savedId;
   }
   if (modalCategory.value === '__new__' && !categories.includes(category)) categories.push(category);
-  const notes = noteOf({ notes: modalNotes.value });
 
   if (editingId) {
     const item = items.find(i => i.id === editingId);
@@ -1813,17 +1860,13 @@ document.getElementById('modalSave').onclick = async () => {
     if ((item.quantity ?? null) !== quantity) changes.push(`כמות: ${item.quantity ?? '—'} ← ${quantity ?? '—'}`);
     if ((item.expiry || null) !== expiry) changes.push(`תוקף: ${item.expiry ? formatExpiryShort(item.expiry) : '—'} ← ${expiry ? formatExpiryShort(expiry) : '—'}`);
     if (item.category !== category) changes.push(`קטגוריה: ${item.category} ← ${category}`);
-    // The log says only that the note changed, not what it says
-    const oldNotes = noteOf(item);
-    if (oldNotes !== notes) {
-      changes.push(!oldNotes ? 'נוספה הערה' : !notes ? 'ההערה נמחקה' : 'ההערה עודכנה');
-      if (notes) item.notes = notes; else delete item.notes;
-    }
+    const noteChange = setNote(item, modalNotes.value);
+    if (noteChange) changes.push(noteChange);
     item.name = name; item.category = category; item.expiry = expiry; item.quantity = quantity;
     if (changes.length) logChange(`עודכן "${name}": ${changes.join(', ')}`);
   } else {
     const added = { id: nextItemId(), name, quantity, category, expiry };
-    if (notes) added.notes = notes;
+    setNote(added, modalNotes.value);
     items.push(added);
     logChange(`נוסף ${itemLabel(added)}`);
   }
@@ -1882,6 +1925,7 @@ function hideToast() { clearTimeout(toastTimer); toastEl.hidden = true; }
 const renewOverlay = document.getElementById('renewModalOverlay');
 const renewExpiry = document.getElementById('renewExpiry');
 const renewQuantity = document.getElementById('renewQuantity');
+const renewNotes = document.getElementById('renewNotes');
 let renewingId = null;
 
 function formatDay(iso) {
@@ -1900,6 +1944,7 @@ function openRenew(id) {
   document.getElementById('renewInfo').textContent = info.join(' · ');
   renewExpiry.value = '';
   renewQuantity.value = item.quantity == null ? '' : item.quantity;
+  renewNotes.value = noteOf(item);
   renewOverlay.style.display = 'flex';
   renewExpiry.focus();
 }
@@ -1943,13 +1988,15 @@ document.getElementById('renewSave').onclick = async () => {
     if (renewingId !== id) return;
   }
 
-  const before = { expiry: item.expiry, quantity: item.quantity, renewedAt: item.renewedAt };
+  const before = { expiry: item.expiry, quantity: item.quantity, renewedAt: item.renewedAt,
+    notes: item.notes, notesPinned: item.notesPinned };
   const d = new Date();
   item.expiry = expiry;
   item.quantity = quantity;
   item.renewedAt = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const noteChange = setNote(item, renewNotes.value);
   logChange(`חודש "${item.name}": תוקף ${before.expiry ? formatExpiryShort(before.expiry) : '—'} ← ${formatExpiryShort(expiry)}` +
-    ((before.quantity ?? null) !== quantity ? `, כמות ${before.quantity ?? '—'} ← ${quantity ?? '—'}` : ''));
+    ((before.quantity ?? null) !== quantity ? `, כמות ${before.quantity ?? '—'} ← ${quantity ?? '—'}` : '') + (noteChange ? `, ${noteChange}` : ''));
   closeRenew();
   render();
   autoSave();
@@ -1959,6 +2006,10 @@ document.getElementById('renewSave').onclick = async () => {
     it.expiry = before.expiry;
     it.quantity = before.quantity;
     if (before.renewedAt === undefined) delete it.renewedAt; else it.renewedAt = before.renewedAt;
+    if (noteChange) {
+      if (before.notes === undefined) delete it.notes; else it.notes = before.notes;
+      if (before.notesPinned === undefined) delete it.notesPinned; else it.notesPinned = before.notesPinned;
+    }
     logChange(`בוטל החידוש של "${it.name}"`);
     render();
     autoSave();
