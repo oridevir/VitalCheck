@@ -655,7 +655,7 @@
   .note-btn.has-note { background: #fff4c2; border-color: #d9a900; color: #5c4700; font-weight: 600; }
   /* An existing note opens for reading; the pencil opens it for editing */
   .note-view { display: flex; align-items: flex-start; gap: 10px; }
-  .note-view[hidden] { display: none; }
+  .note-view[hidden], .modal textarea[hidden] { display: none; }
   .note-view-text { flex: 1; min-width: 0; max-height: 40vh; overflow-y: auto; padding: 10px 12px; border-radius: 10px; background: #f3f6f8; font-size: 14px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
   .note-view button { flex: none; width: 44px; height: 44px; padding: 0; font-size: 18px; }
   .modal .check-row { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 14px; color: var(--ink, #1f2937); cursor: pointer; }
@@ -1127,14 +1127,8 @@
 <div class="modal-overlay" id="noteModalOverlay" style="display:none;">
   <div class="modal">
     <h2 id="noteTitle">📝 הערה</h2>
-    <div class="note-view" id="noteView">
-      <div class="note-view-text" id="noteViewText" dir="auto"></div>
-      <button type="button" id="noteEdit" aria-label="עריכת ההערה" title="עריכת ההערה">✏️</button>
-    </div>
-    <div id="noteEditBox">
-      <label for="noteText">הערה (אפשר להשאיר ריק)</label>
-      <textarea id="noteText" rows="4" maxlength="300"></textarea>
-    </div>
+    <label for="noteText">הערה (לא חובה)</label>
+    <textarea id="noteText" rows="4" maxlength="300"></textarea>
     <label class="check-row"><input type="checkbox" id="notePinned" /> להציג ליד שם הפריט ברשימה</label>
     <div class="modal-actions">
       <button id="noteCancel">ביטול</button>
@@ -1397,6 +1391,30 @@ function setNote(item, text) {
   if (notes) item.notes = notes;
   else { delete item.notes; delete item.notesPinned; }
   return !old ? 'נוספה הערה' : !notes ? 'ההערה נמחקה' : 'ההערה עודכנה';
+}
+// A note box that can't be changed by accident: an existing note shows read-only, with a pencil that
+// opens it for editing. Used in the note, edit and renew windows.
+function guardNoteBox(textarea) {
+  const view = document.createElement('div');
+  view.className = 'note-view';
+  const text = document.createElement('div');
+  text.className = 'note-view-text';
+  text.dir = 'auto';
+  const pencil = document.createElement('button');
+  pencil.type = 'button';
+  pencil.className = 'note-edit';
+  pencil.textContent = '✏️';
+  pencil.title = 'עריכת ההערה';
+  pencil.setAttribute('aria-label', 'עריכת ההערה');
+  view.append(text, pencil);
+  textarea.before(view);
+  const setEditing = on => { view.hidden = on; textarea.hidden = !on; };
+  pencil.onclick = () => { setEditing(true); textarea.focus(); };
+  return {
+    show(note) { textarea.value = note; text.textContent = note; setEditing(!note); },
+    // Puts the text in the item, only if it was opened for editing. Returns what to write in the log
+    save(item) { return textarea.hidden ? '' : setNote(item, textarea.value); }
+  };
 }
 let categories = ['כללי'];
 let customTitleText = 'התיק שלי';
@@ -1725,7 +1743,7 @@ const modalCategory = document.getElementById('modalCategory');
 const modalNewCategory = document.getElementById('modalNewCategory');
 const modalExpiry = document.getElementById('modalExpiry');
 const modalQuantity = document.getElementById('modalQuantity');
-const modalNotes = document.getElementById('modalNotes');
+const modalNotes = guardNoteBox(document.getElementById('modalNotes'));
 
 modalQuantity.addEventListener('input', () => {
   modalQuantity.value = modalQuantity.value.replace(/\D/g, '').slice(0, 4);
@@ -1773,14 +1791,14 @@ function openModal(id) {
     modalQuantity.value = item.quantity == null ? '' : item.quantity;
     refreshModalCategorySelect(item.category);
     modalExpiry.value = expiryToInputValue(item.expiry);
-    modalNotes.value = noteOf(item);
+    modalNotes.show(noteOf(item));
   } else {
     modalTitle.textContent = 'הוספת פריט';
     modalName.value = '';
     modalQuantity.value = '';
     refreshModalCategorySelect(null);
     modalExpiry.value = '';
-    modalNotes.value = '';
+    modalNotes.show('');
   }
   modalOverlay.style.display = 'flex';
   modalName.focus();
@@ -1855,13 +1873,13 @@ document.getElementById('modalSave').onclick = async () => {
     if ((item.quantity ?? null) !== quantity) changes.push(`כמות: ${item.quantity ?? '—'} ← ${quantity ?? '—'}`);
     if ((item.expiry || null) !== expiry) changes.push(`תוקף: ${item.expiry ? formatExpiryShort(item.expiry) : '—'} ← ${expiry ? formatExpiryShort(expiry) : '—'}`);
     if (item.category !== category) changes.push(`קטגוריה: ${item.category} ← ${category}`);
-    const noteChange = setNote(item, modalNotes.value);
+    const noteChange = modalNotes.save(item);
     if (noteChange) changes.push(noteChange);
     item.name = name; item.category = category; item.expiry = expiry; item.quantity = quantity;
     if (changes.length) logChange(`עודכן "${name}": ${changes.join(', ')}`);
   } else {
     const added = { id: nextItemId(), name, quantity, category, expiry };
-    setNote(added, modalNotes.value);
+    modalNotes.save(added);
     items.push(added);
     logChange(`נוסף ${itemLabel(added)}`);
   }
@@ -1918,13 +1936,8 @@ function hideToast() { clearTimeout(toastTimer); toastEl.hidden = true; }
 const noteOverlay = document.getElementById('noteModalOverlay');
 const noteText = document.getElementById('noteText');
 const notePinned = document.getElementById('notePinned');
-const noteView = document.getElementById('noteView');
+const noteBox = guardNoteBox(noteText);
 let notingId = null;
-// An existing note opens read-only, so it can't be changed by accident
-function setNoteEditing(on) {
-  noteView.hidden = on;
-  document.getElementById('noteEditBox').hidden = !on;
-}
 // An existing note with nothing changed: a single "close" button. Any change brings back cancel / save
 function updateNoteButtons() {
   const item = items.find(i => i.id === notingId);
@@ -1935,17 +1948,14 @@ function updateNoteButtons() {
 }
 noteText.addEventListener('input', updateNoteButtons);
 notePinned.addEventListener('change', updateNoteButtons);
-document.getElementById('noteEdit').onclick = () => { setNoteEditing(true); noteText.focus(); };
 function openNote(id) {
   const item = items.find(i => i.id === id);
   if (!item) return;
   notingId = id;
   document.getElementById('noteTitle').textContent = `📝 הערה: ${item.name}`;
-  noteText.value = noteOf(item);
-  document.getElementById('noteViewText').textContent = noteText.value;
+  noteBox.show(noteOf(item));
   notePinned.checked = item.notesPinned === true;
   const isNew = !noteText.value;
-  setNoteEditing(isNew);
   updateNoteButtons();
   noteOverlay.style.display = 'flex';
   (isNew ? noteText : document.getElementById('noteSave')).focus();
@@ -1957,7 +1967,7 @@ document.getElementById('noteSave').onclick = () => {
   const item = items.find(i => i.id === notingId);
   closeNote();
   if (!item) return;
-  const change = noteView.hidden ? setNote(item, noteText.value) : '';   // reading only: the text stays as it is
+  const change = noteBox.save(item);
   const pin = notePinned.checked && !!noteOf(item);
   if (!change && pin === (item.notesPinned === true)) return;
   if (pin) item.notesPinned = true; else delete item.notesPinned;
@@ -1972,7 +1982,7 @@ document.getElementById('noteSave').onclick = () => {
 const renewOverlay = document.getElementById('renewModalOverlay');
 const renewExpiry = document.getElementById('renewExpiry');
 const renewQuantity = document.getElementById('renewQuantity');
-const renewNotes = document.getElementById('renewNotes');
+const renewNotes = guardNoteBox(document.getElementById('renewNotes'));
 let renewingId = null;
 
 function formatDay(iso) {
@@ -1991,7 +2001,7 @@ function openRenew(id) {
   document.getElementById('renewInfo').textContent = info.join(' · ');
   renewExpiry.value = '';
   renewQuantity.value = item.quantity == null ? '' : item.quantity;
-  renewNotes.value = noteOf(item);
+  renewNotes.show(noteOf(item));
   renewOverlay.style.display = 'flex';
   renewExpiry.focus();
 }
@@ -2041,7 +2051,7 @@ document.getElementById('renewSave').onclick = async () => {
   item.expiry = expiry;
   item.quantity = quantity;
   item.renewedAt = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const noteChange = setNote(item, renewNotes.value);
+  const noteChange = renewNotes.save(item);
   logChange(`חודש "${item.name}": תוקף ${before.expiry ? formatExpiryShort(before.expiry) : '—'} ← ${formatExpiryShort(expiry)}` +
     ((before.quantity ?? null) !== quantity ? `, כמות ${before.quantity ?? '—'} ← ${quantity ?? '—'}` : '') + (noteChange ? `, ${noteChange}` : ''));
   closeRenew();
