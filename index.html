@@ -1925,6 +1925,16 @@ function setNoteEditing(on) {
   noteView.hidden = on;
   document.getElementById('noteEditBox').hidden = !on;
 }
+// An existing note with nothing changed: a single "close" button. Any change brings back cancel / save
+function updateNoteButtons() {
+  const item = items.find(i => i.id === notingId);
+  const old = item ? noteOf(item) : '';
+  const onlyViewed = !!old && noteOf({ notes: noteText.value }) === old && notePinned.checked === (item.notesPinned === true);
+  document.getElementById('noteSave').textContent = onlyViewed ? 'סגירה' : 'שמירה';
+  document.getElementById('noteCancel').hidden = onlyViewed;
+}
+noteText.addEventListener('input', updateNoteButtons);
+notePinned.addEventListener('change', updateNoteButtons);
 document.getElementById('noteEdit').onclick = () => { setNoteEditing(true); noteText.focus(); };
 function openNote(id) {
   const item = items.find(i => i.id === id);
@@ -1936,8 +1946,9 @@ function openNote(id) {
   notePinned.checked = item.notesPinned === true;
   const isNew = !noteText.value;
   setNoteEditing(isNew);
+  updateNoteButtons();
   noteOverlay.style.display = 'flex';
-  (isNew ? noteText : document.getElementById('noteCancel')).focus();
+  (isNew ? noteText : document.getElementById('noteSave')).focus();
 }
 function closeNote() { noteOverlay.style.display = 'none'; notingId = null; }
 document.getElementById('noteCancel').onclick = closeNote;
