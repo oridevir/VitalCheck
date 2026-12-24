@@ -1,5 +1,5 @@
 // Old files: opening and saving gives exactly the same file as the previous version of the site,
-// and files with notes survive a window that still runs the previous version.
+// and files with notes and locations survive a window that still runs the previous version.
 // node tests/old-files.js <tmp dir> <folder with the previous version of the site>
 const { chromium, devices } = require('playwright');
 const path = require('path'), fs = require('fs');
@@ -18,7 +18,7 @@ const FILES = {
   'תיק ריק': { title: 'ריק', categories: ['כללי'], items: [] },
   'תיק גדול': { title: 'גדול', categories: ['כללי'], items: Array.from({ length: 300 }, (_, i) => ({ id: `item_${String(i + 1).padStart(3, '0')}`, name: `פריט ${i}`, category: 'כללי', quantity: 1, expiry: '2028-06' })) },
 };
-const WITH_NOTES = { title: 'עם הערות', categories: ['כללי'], items: [it(1, { notes: 'שורה\nשנייה', notesPinned: true }), it(2)] };
+const WITH_NOTES = { title: 'עם הערות', categories: ['כללי'], items: [it(1, { notes: 'שורה\nשנייה', notesPinned: true, location: 'מגירה 2' }), it(2)] };
 
 // Opens the file as a file on the device, edits the first item's quantity through the window, and returns everything
 async function run(b, root, data, dev) {
@@ -57,14 +57,14 @@ async function run(b, root, data, dev) {
     for (const [name, data] of Object.entries(FILES)) {
       const [o, n] = await Promise.all([run(b, OLD, data, dev), run(b, NEW, data, dev)]);
       ok(n.opened === o.opened && n.rows === o.rows && n.writesOnOpen === o.writesOnOpen, `${tag}${name} — נטען בדיוק כמו בגרסה הקודמת (${n.rows} פריטים)`);
-      ok(n.saved === o.saved && !(n.saved || '').includes('"notes'), `${tag}${name} — נשמר בדיוק אותו קובץ`);
+      ok(n.saved === o.saved && !/"(notes|location)/.test(n.saved || ''), `${tag}${name} — נשמר בדיוק אותו קובץ`);
       ok(!n.errs.length, `${tag}${name} — בלי שגיאות ${n.errs}`);
     }
     const o = await run(b, OLD, WITH_NOTES, dev);
     const back = JSON.parse(o.saved).items[0], first = WITH_NOTES.items[0];
-    ok(back.notes === first.notes && back.notesPinned === true && !o.errs.length, tag + 'חלון שעדיין מריץ את הגרסה הקודמת שומר על ההערות');
+    ok(back.notes === first.notes && back.notesPinned === true && back.location === first.location && !o.errs.length, tag + 'חלון שעדיין מריץ את הגרסה הקודמת שומר על ההערות והמיקום');
     const n = await run(b, NEW, JSON.parse(o.saved), dev);
-    ok(JSON.parse(n.saved).items[0].notes === first.notes, tag + 'ונפתח שוב בגרסה החדשה עם ההערות');
+    ok(JSON.parse(n.saved).items[0].notes === first.notes && JSON.parse(n.saved).items[0].location === first.location, tag + 'ונפתח שוב בגרסה החדשה עם ההערות והמיקום');
   }));
   await b.close(); console.log(fails ? `${fails} FAILED` : 'ALL PASSED'); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -661,6 +661,15 @@
   .modal .check-row { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 14px; color: var(--ink, #1f2937); cursor: pointer; }
   .modal .check-row input { width: 20px; height: 20px; margin: 0; padding: 0; flex: none; accent-color: var(--teal); }
   .item-note { margin-top: 3px; font-size: 12.5px; font-weight: 400; line-height: 1.5; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
+  .optional-sep { display: flex; align-items: center; gap: 10px; margin: 22px 0 -2px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+  .optional-sep::before, .optional-sep::after { content: ''; flex: 1; border-top: 1px solid #cbd5e1; }
+  /* Optional location. The column (and on a phone the sort button) appear only when some item has one */
+  #locationSortBtn { display: none; }
+  #appContent:not(.has-locations) th[data-key="location"] { display: none; }
+  @media (min-width: 721px) { #appContent.has-locations { max-width: 1040px; } }
+  @media (min-width: 721px) and (max-width: 860px) { .has-locations #dataTable th, .has-locations #dataTable td { padding-left: 6px; padding-right: 6px; } }
+  #dataTable .location-row td { background: #e3e9f1; color: var(--navy); font-weight: 700; font-size: 15px; text-align: right; padding: 10px 16px; overflow-wrap: anywhere; }
+  .location-row small { font-weight: 400; font-size: 13px; color: #51607a; margin-right: 6px; }
   .modal .modal-actions {
     margin-top: 22px;
     display: flex;
@@ -872,7 +881,15 @@
     }
     tbody td[data-label="שם הפריט"]::before { content: none; }
     /* Don't show an empty "quantity" row on the mobile card */
-    tbody td.qty-empty { display: none; }
+    tbody td.qty-empty, tbody td.location-empty { display: none; }
+
+    /* Sorting by location: there are no column headers here, so a button does it */
+    .has-locations #locationSortBtn { display: block; width: 100%; margin: 0 0 12px; font-weight: 600; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+    .has-locations #locationSortBtn[aria-pressed="true"] { background: var(--navy); color: #fff; }
+    tbody tr.location-row { border: none; margin: 18px 0 8px; }
+    #dataTable .location-row td { display: block; border-radius: 10px; font-size: 16px; }
+    .location-row td::before { content: none; }
+    .by-location td[data-label="מיקום"] { display: none; }   /* already in the heading above */
 
     tbody td[data-label="פעולות"] {
       display: block;
@@ -1070,6 +1087,7 @@
   <!-- Main table -->
   <div id="appContent" style="display:none;">
     <footer class="summary" id="summaryTop"></footer>
+    <button type="button" id="locationSortBtn" aria-pressed="false">📍 סידור לפי מיקום</button>
     <table id="dataTable">
       <thead>
         <tr>
@@ -1077,6 +1095,7 @@
           <th data-key="quantity" tabindex="0" scope="col">כמות <span class="arrow"></span></th>
           <th data-key="expiry" tabindex="0" scope="col">תוקף <span class="arrow">▲</span></th>
           <th data-key="category" tabindex="0" scope="col">קטגוריה <span class="arrow"></span></th>
+          <th data-key="location" tabindex="0" scope="col">מיקום <span class="arrow"></span></th>
           <th scope="col">פעולות</th>
         </tr>
       </thead>
@@ -1107,13 +1126,17 @@
     <h2 id="modalTitle">הוספת פריט</h2>
     <label for="modalName">שם הפריט</label>
     <input type="text" id="modalName" />
-    <label for="modalQuantity">כמות (לא חובה)</label>
-    <input type="text" id="modalQuantity" inputmode="numeric" maxlength="4" placeholder="לדוגמה: 2" />
     <label for="modalCategory">קטגוריה</label>
     <select id="modalCategory"></select>
     <input type="text" id="modalNewCategory" placeholder="שם הקטגוריה החדשה" style="display:none; margin-top:8px;" />
     <label for="modalExpiry">תוקף (חודש/שנה) — השאר ריק אם אין תוקף. לדוגמה: 06/28</label>
     <input type="text" id="modalExpiry" placeholder="MM/YY" inputmode="numeric" maxlength="5" />
+    <div class="optional-sep">לא חובה</div>
+    <label for="modalQuantity">כמות (לא חובה)</label>
+    <input type="text" id="modalQuantity" inputmode="numeric" maxlength="4" placeholder="לדוגמה: 2" />
+    <label for="modalLocation">מיקום (לא חובה)</label>
+    <select id="modalLocation"></select>
+    <input type="text" id="modalNewLocation" maxlength="40" aria-label="שם המיקום החדש" placeholder="לדוגמה: מגירה 2, תיק החייאה, חדר טיפולים" style="display:none; margin-top:8px;" />
     <label for="modalNotes">הערות (לא חובה)</label>
     <textarea id="modalNotes" rows="2" maxlength="300"></textarea>
     <div class="modal-actions">
@@ -1416,6 +1439,15 @@ function guardNoteBox(textarea) {
     save(item) { return textarea.hidden ? '' : setNote(item, textarea.value); }
   };
 }
+// Optional place where the item is kept (item.location); the field exists only when there is one.
+// There is no separate list of places: they are the ones the items use
+function locationOf(i) {
+  return typeof i.location === 'string' ? i.location.replace(/\s+/g, ' ').trim() : '';
+}
+const compareLocations = (a, b) => a.localeCompare(b, 'he', { numeric: true });   // "מגירה 2" before "מגירה 10"
+function allLocations() {
+  return [...new Set(items.map(locationOf).filter(Boolean))].sort(compareLocations);
+}
 let categories = ['כללי'];
 let customTitleText = 'התיק שלי';
 let fileHandle = null;
@@ -1433,6 +1465,7 @@ const selectedStatuses = new Set();
 const summary = document.getElementById('summary');
 const welcomeScreen = document.getElementById('welcomeScreen');
 const appContent = document.getElementById('appContent');
+const locationSortBtn = document.getElementById('locationSortBtn');
 const mainToolbar = document.getElementById('mainToolbar');
 const customTitleEl = document.getElementById('customTitle');
 const customTitleLabelEl = document.getElementById('customTitleLabel');
@@ -1530,7 +1563,7 @@ function getVisibleItems() {
 
   let filtered = items.filter(item => {
     if (q && !item.name.toLowerCase().includes(q) && !item.category.toLowerCase().includes(q) &&
-        !noteOf(item).toLowerCase().includes(q)) return false;
+        !noteOf(item).toLowerCase().includes(q) && !locationOf(item).toLowerCase().includes(q)) return false;
     if (catF && item.category !== catF) return false;
     if (selectedStatuses.size && !selectedStatuses.has(getStatus(item.expiry))) return false;
     return true;
@@ -1541,6 +1574,12 @@ function getVisibleItems() {
     if (sortKey === 'expiry') {
       va = a.expiry || '9999-99';
       vb = b.expiry || '9999-99';
+    } else if (sortKey === 'location') {
+      // Items without a location always go last; inside a location, what expires first comes first
+      const la = locationOf(a), lb = locationOf(b);
+      if (!la !== !lb) return la ? -1 : 1;
+      return (sortAsc ? 1 : -1) * compareLocations(la, lb) ||
+        (a.expiry || '9999-99').localeCompare(b.expiry || '9999-99') || a.name.localeCompare(b.name, 'he');
     } else if (sortKey === 'quantity') {
       // Items without a quantity always go last
       va = a.quantity == null ? Infinity : a.quantity;
@@ -1559,6 +1598,14 @@ function getVisibleItems() {
 }
 
 function render() {
+  const hasLocations = items.some(locationOf);
+  if (!hasLocations && sortKey === 'location') setSort('expiry', true);   // the last location was removed, or another kit was opened
+  const byLocation = sortKey === 'location';
+  appContent.classList.toggle('has-locations', hasLocations);
+  appContent.classList.toggle('by-location', byLocation);
+  locationSortBtn.setAttribute('aria-pressed', String(byLocation));
+  locationSortBtn.textContent = byLocation ? '📍 מסודר לפי מיקום · חזרה לסידור לפי תוקף' : '📍 סידור לפי מיקום';
+
   const filtered = getVisibleItems();
   tableBody.innerHTML = '';
   emptyState.style.display = filtered.length === 0 ? 'block' : 'none';
@@ -1566,7 +1613,23 @@ function render() {
     ? 'אין עדיין פריטים — לחץ "+ הוספת פריט" כדי להתחיל'
     : 'אין פריטים שמתאימים לחיפוש או לסינון שבחרת';
 
+  let shownLocation = null;
   filtered.forEach(item => {
+    const location = locationOf(item);
+    if (byLocation && location !== shownLocation) {
+      shownLocation = location;
+      const count = filtered.filter(i => locationOf(i) === location).length;
+      const td = document.createElement('td');
+      td.colSpan = 6;
+      td.textContent = location ? `📍 ${location} ` : 'ללא מיקום ';
+      const small = document.createElement('small');
+      small.textContent = count === 1 ? '(פריט אחד)' : `(${count} פריטים)`;
+      td.appendChild(small);
+      const heading = document.createElement('tr');
+      heading.className = 'location-row';
+      heading.appendChild(td);
+      tableBody.appendChild(heading);
+    }
     const status = getStatus(item.expiry);
     const tr = document.createElement('tr');
     tr.className = rowClass(status);
@@ -1619,7 +1682,15 @@ function render() {
     tdActions.querySelector('.edit-btn').onclick = () => openModal(item.id);
     tdActions.querySelector('.delete-btn').onclick = () => deleteItem(item.id);
 
-    tr.append(tdName, tdQty, tdExp, tdCat, tdActions);
+    tr.append(tdName, tdQty, tdExp, tdCat);
+    if (hasLocations) {
+      const tdLocation = document.createElement('td');
+      tdLocation.setAttribute('data-label', 'מיקום');
+      tdLocation.textContent = location || '—';
+      if (!location) tdLocation.classList.add('location-empty');
+      tr.appendChild(tdLocation);
+    }
+    tr.appendChild(tdActions);
     tableBody.appendChild(tr);
   });
 
@@ -1649,20 +1720,25 @@ function updateSortAria() {
     th.setAttribute('aria-sort', th.dataset.key === sortKey ? (sortAsc ? 'ascending' : 'descending') : 'none');
   });
 }
+function setSort(key, asc) {
+  sortKey = key;
+  sortAsc = asc;
+  document.querySelectorAll('thead th[data-key]').forEach(th => {
+    th.querySelector('.arrow').textContent = th.dataset.key !== key ? '' : asc ? '▲' : '▼';
+  });
+  updateSortAria();
+}
 document.querySelectorAll('thead th[data-key]').forEach(th => {
   const sortBy = () => {
     const key = th.dataset.key;
-    if (sortKey === key) sortAsc = !sortAsc;
-    else { sortKey = key; sortAsc = true; }
-    document.querySelectorAll('thead th .arrow').forEach(a => a.textContent = '');
-    th.querySelector('.arrow').textContent = sortAsc ? '▲' : '▼';
-    updateSortAria();
+    setSort(key, sortKey === key ? !sortAsc : true);
     render();
   };
   th.addEventListener('click', sortBy);
   th.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sortBy(); } });
 });
 updateSortAria();
+locationSortBtn.onclick = () => { setSort(sortKey === 'location' ? 'expiry' : 'location', true); render(); };
 
 searchInput.addEventListener('input', render);
 // The last option of the category list opens the category manager
@@ -1781,6 +1857,23 @@ modalCategory.addEventListener('change', () => {
   }
 });
 
+const modalLocation = document.getElementById('modalLocation');
+const modalNewLocation = document.getElementById('modalNewLocation');
+function refreshModalLocationSelect(selected) {
+  modalLocation.innerHTML = '';
+  modalLocation.add(new Option('ללא מיקום', ''));
+  allLocations().forEach(l => modalLocation.add(new Option(l, l)));
+  modalLocation.add(new Option('+ מיקום חדש...', '__new__'));
+  modalLocation.value = selected;
+  modalNewLocation.style.display = 'none';
+  modalNewLocation.value = '';
+}
+modalLocation.addEventListener('change', () => {
+  const isNew = modalLocation.value === '__new__';
+  modalNewLocation.style.display = isNew ? 'block' : 'none';
+  if (isNew) modalNewLocation.focus();
+});
+
 function openModal(id) {
   editingId = id;
   clearFieldErrors(modalOverlay);
@@ -1791,6 +1884,7 @@ function openModal(id) {
     modalQuantity.value = item.quantity == null ? '' : item.quantity;
     refreshModalCategorySelect(item.category);
     modalExpiry.value = expiryToInputValue(item.expiry);
+    refreshModalLocationSelect(locationOf(item));
     modalNotes.show(noteOf(item));
   } else {
     modalTitle.textContent = 'הוספת פריט';
@@ -1798,6 +1892,7 @@ function openModal(id) {
     modalQuantity.value = '';
     refreshModalCategorySelect(null);
     modalExpiry.value = '';
+    refreshModalLocationSelect('');
     modalNotes.show('');
   }
   modalOverlay.style.display = 'flex';
@@ -1814,7 +1909,7 @@ document.getElementById('modalCancel').onclick = closeModal;
 closeOnBackdrop(modalOverlay, () => { closeModal(); });
 
 // Enter in a text field of the item window = save (not in the category list)
-[modalName, modalQuantity, modalNewCategory, modalExpiry].forEach(el => el.addEventListener('keydown', e => {
+[modalName, modalQuantity, modalNewCategory, modalExpiry, modalNewLocation].forEach(el => el.addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); document.getElementById('modalSave').click(); }
 }));
 
@@ -1825,13 +1920,6 @@ document.getElementById('modalSave').onclick = async () => {
 
   const name = modalName.value.trim();
   if (!name) { setFieldError(modalName, 'יש להזין שם פריט'); invalid.push(modalName); }
-
-  const rawQty = modalQuantity.value.trim();
-  const quantity = rawQty ? parseInt(rawQty, 10) : null;
-  if (quantity !== null && !(quantity > 0)) {
-    setFieldError(modalQuantity, 'כמות חייבת להיות מספר גדול מ-0, או להישאר ריקה');
-    invalid.push(modalQuantity);
-  }
 
   let category;
   if (modalCategory.value === '__new__') {
@@ -1846,6 +1934,21 @@ document.getElementById('modalSave').onclick = async () => {
   if (rawExpiry) {
     expiry = parseExpiryInput(rawExpiry);
     if (!expiry) { setFieldError(modalExpiry, 'תוקף לא תקין. יש להזין חודש/שנה, לדוגמה 06/28'); invalid.push(modalExpiry); }
+  }
+
+  const rawQty = modalQuantity.value.trim();
+  const quantity = rawQty ? parseInt(rawQty, 10) : null;
+  if (quantity !== null && !(quantity > 0)) {
+    setFieldError(modalQuantity, 'כמות חייבת להיות מספר גדול מ-0, או להישאר ריקה');
+    invalid.push(modalQuantity);
+  }
+
+  let location = modalLocation.value;
+  if (location === '__new__') {
+    location = locationOf({ location: modalNewLocation.value });
+    if (!location) { setFieldError(modalNewLocation, 'יש להזין שם למיקום החדש'); invalid.push(modalNewLocation); }
+    // The same place typed again (maybe in other letter case) is not a new place
+    else location = allLocations().find(l => l.toLowerCase() === location.toLowerCase()) || location;
   }
 
   if (invalid.length) { invalid[0].focus(); return; }
@@ -1873,12 +1976,18 @@ document.getElementById('modalSave').onclick = async () => {
     if ((item.quantity ?? null) !== quantity) changes.push(`כמות: ${item.quantity ?? '—'} ← ${quantity ?? '—'}`);
     if ((item.expiry || null) !== expiry) changes.push(`תוקף: ${item.expiry ? formatExpiryShort(item.expiry) : '—'} ← ${expiry ? formatExpiryShort(expiry) : '—'}`);
     if (item.category !== category) changes.push(`קטגוריה: ${item.category} ← ${category}`);
+    const oldLocation = locationOf(item);
+    if (oldLocation !== location) {
+      changes.push(`מיקום: ${oldLocation || '—'} ← ${location || '—'}`);
+      if (location) item.location = location; else delete item.location;
+    }
     const noteChange = modalNotes.save(item);
     if (noteChange) changes.push(noteChange);
     item.name = name; item.category = category; item.expiry = expiry; item.quantity = quantity;
     if (changes.length) logChange(`עודכן "${name}": ${changes.join(', ')}`);
   } else {
     const added = { id: nextItemId(), name, quantity, category, expiry };
+    if (location) added.location = location;
     modalNotes.save(added);
     items.push(added);
     logChange(`נוסף ${itemLabel(added)}`);
@@ -4145,6 +4254,8 @@ function buildExcel(list) {
   const num = (ref, v, st = 0) => `<c r="${ref}"${st ? ` s="${st}"` : ''}><v>${v}</v></c>`;
 
   const head = ['שם הפריט', 'קטגוריה', 'כמות', 'תוקף', 'מצב', 'חודש לאחרונה', 'הערות'];
+  const hasLocations = items.some(locationOf);   // the column is added only when locations are in use
+  if (hasLocations) head.push('מיקום');
   const rows = [`<row r="1">${head.map((h, i) => str(col(i) + 1, h, 1)).join('')}</row>`];
   list.forEach((it, k) => {
     const r = k + 2, st = getStatus(it.expiry);
@@ -4155,16 +4266,18 @@ function buildExcel(list) {
       (it.expiry ? num('D' + r, serial(it.expiry), 2) : str('D' + r, 'ללא תוקף')) +
       str('E' + r, statusLabel(st, it.expiry), STATUS_STYLE[st]) +
       (renewed ? str('F' + r, renewed) : '') +
-      (noteOf(it) ? str('G' + r, noteOf(it), 7) : '') + '</row>');
+      (noteOf(it) ? str('G' + r, noteOf(it), 7) : '') +
+      (locationOf(it) ? str('H' + r, locationOf(it)) : '') + '</row>');
   });
   const last = list.length + 1;
   const widths = [38, 18, 8, 12, 20, 14, 40];
+  if (hasLocations) widths.push(22);
   const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
 <cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>
 <sheetData>${rows.join('')}</sheetData>
-<autoFilter ref="A1:G${last}"/>
+<autoFilter ref="A1:${col(head.length - 1)}${last}"/>
 </worksheet>`;
   const fill = rgb => `<fill><patternFill patternType="solid"><fgColor rgb="FF${rgb}"/><bgColor indexed="64"/></patternFill></fill>`;
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
