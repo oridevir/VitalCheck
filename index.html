@@ -4195,7 +4195,8 @@ const aboutBtn = document.getElementById('aboutBtn');
 function openAbout() {
   aboutOverlay.style.display = 'flex';
   aboutOverlay.querySelector('.about-body').scrollTop = 0;
-  document.getElementById('aboutClose').focus();
+  // The close button is at the bottom of the text: focusing it must not scroll down to it
+  document.getElementById('aboutClose').focus({ preventScroll: true });
 }
 function closeAbout() {
   aboutOverlay.style.display = 'none';
