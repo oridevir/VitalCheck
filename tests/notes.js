@@ -40,12 +40,17 @@ const NOTE = 'נמצא במגירה השנייה <b>"דחוף"</b> & עוד\nל�
   ok(JSON.stringify(item(d, 'item_002')) === JSON.stringify(kit.items[1]), 'other items unchanged, no notes field');
   ok(d.log[0].text.includes('נוספה הערה') && !JSON.stringify(d.log).includes('Medtechnica'), 'log records the change without the note text');
   const R = row('סליין 10 מ"ל');
-  const noteWin = async (note, pin) => { await R.locator('.note-btn').click(); if (note !== null) await p.fill('#noteText', note); await p.setChecked('#notePinned', pin); await p.click('#noteSave'); };
+  const noteWin = async (note, pin) => { await R.locator('.note-btn').click(); if (note !== null) { if (await p.isVisible('#noteEdit')) await p.click('#noteEdit'); await p.fill('#noteText', note); } await p.setChecked('#notePinned', pin); await p.click('#noteSave'); };
   ok(await p.locator('.note-btn.has-note').count() === 1 && await p.locator('.item-note').count() === 0, 'by default the text is hidden; the button of the item with a note is highlighted');
   let before = S.files[id].text;
   await R.locator('.note-btn').click();
-  ok(await p.inputValue('#noteText') === NOTE && !(await p.isChecked('#notePinned')), 'note window shows the note, checkbox off by default');
+  ok(await p.textContent('#noteViewText') === NOTE && await p.locator('#noteViewText b').count() === 0 && !(await p.isVisible('#noteText')) && !(await p.isChecked('#notePinned')), 'existing note opens read-only, checkbox off by default');
+  await p.keyboard.type('אאא');
+  ok(await p.textContent('#noteViewText') === NOTE && await p.inputValue('#noteText') === NOTE, 'typing in the read-only window changes nothing');
   if (D) await p.screenshot({ path: `${D}/notes-window-${dev ? 'phone' : 'desktop'}.png` });
+  await p.click('#noteEdit');
+  ok(await p.isVisible('#noteText') && !(await p.isVisible('#noteView')) && await p.inputValue('#noteText') === NOTE && await p.locator('#noteText').evaluate(e => e === document.activeElement), 'pencil opens the note for editing');
+  if (D) await p.screenshot({ path: `${D}/notes-edit-${dev ? 'phone' : 'desktop'}.png` });
   await p.fill('#noteText', 'לא לשמור'); await p.click('#noteCancel'); await saved();
   await noteWin(null, false); await saved();
   ok(S.files[id].text === before, 'cancel, or saving without a change, leaves the file as it was');
@@ -57,6 +62,9 @@ const NOTE = 'נמצא במגירה השנייה <b>"דחוף"</b> & עוד\nל�
   ok(item(d, 'item_001').notes === 'זמני' && !('notesPinned' in item(d, 'item_001')) && await p.locator('.item-note').count() === 0 && d.log[0].text.includes('ההערה עודכנה') && !d.log[0].text.includes('זמני'), 'text edited and checkbox off: hidden again, logged without the text');
   await noteWin('', true); d = await saved();
   ok(!('notes' in item(d, 'item_001')) && !('notesPinned' in item(d, 'item_001')) && await p.locator('.note-btn.has-note').count() === 0, 'empty note: both fields removed, button back to normal');
+  await R.locator('.note-btn').click();
+  ok(await p.isVisible('#noteText') && !(await p.isVisible('#noteEdit')), 'no note yet: opens straight for writing');
+  await p.click('#noteCancel');
   await noteWin(NOTE, true); d = await saved();
   ok(item(d, 'item_001').notes === NOTE && d.log[0].text.includes('נוספה הערה'), 'note added from the note window');
 

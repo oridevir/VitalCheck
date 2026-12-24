@@ -653,6 +653,11 @@
   .modal textarea { display: block; height: auto; min-height: 64px; resize: vertical; font-family: inherit; line-height: 1.5; }
   /* Optional note. The button in the actions column is highlighted when the item has a note */
   .note-btn.has-note { background: #fff4c2; border-color: #d9a900; color: #5c4700; font-weight: 600; }
+  /* An existing note opens for reading; the pencil opens it for editing */
+  .note-view { display: flex; align-items: flex-start; gap: 10px; }
+  .note-view[hidden] { display: none; }
+  .note-view-text { flex: 1; min-width: 0; max-height: 40vh; overflow-y: auto; padding: 10px 12px; border-radius: 10px; background: #f3f6f8; font-size: 14px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
+  .note-view button { flex: none; width: 44px; height: 44px; padding: 0; font-size: 18px; }
   .modal .check-row { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 14px; color: var(--ink, #1f2937); cursor: pointer; }
   .modal .check-row input { width: 20px; height: 20px; margin: 0; padding: 0; flex: none; accent-color: var(--teal); }
   .item-note { margin-top: 3px; font-size: 12.5px; font-weight: 400; line-height: 1.5; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
@@ -1122,8 +1127,14 @@
 <div class="modal-overlay" id="noteModalOverlay" style="display:none;">
   <div class="modal">
     <h2 id="noteTitle">📝 הערה</h2>
-    <label for="noteText">הערה (אפשר להשאיר ריק)</label>
-    <textarea id="noteText" rows="4" maxlength="300"></textarea>
+    <div class="note-view" id="noteView">
+      <div class="note-view-text" id="noteViewText" dir="auto"></div>
+      <button type="button" id="noteEdit" aria-label="עריכת ההערה" title="עריכת ההערה">✏️</button>
+    </div>
+    <div id="noteEditBox">
+      <label for="noteText">הערה (אפשר להשאיר ריק)</label>
+      <textarea id="noteText" rows="4" maxlength="300"></textarea>
+    </div>
     <label class="check-row"><input type="checkbox" id="notePinned" /> להציג ליד שם הפריט ברשימה</label>
     <div class="modal-actions">
       <button id="noteCancel">ביטול</button>
@@ -1907,16 +1918,26 @@ function hideToast() { clearTimeout(toastTimer); toastEl.hidden = true; }
 const noteOverlay = document.getElementById('noteModalOverlay');
 const noteText = document.getElementById('noteText');
 const notePinned = document.getElementById('notePinned');
+const noteView = document.getElementById('noteView');
 let notingId = null;
+// An existing note opens read-only, so it can't be changed by accident
+function setNoteEditing(on) {
+  noteView.hidden = on;
+  document.getElementById('noteEditBox').hidden = !on;
+}
+document.getElementById('noteEdit').onclick = () => { setNoteEditing(true); noteText.focus(); };
 function openNote(id) {
   const item = items.find(i => i.id === id);
   if (!item) return;
   notingId = id;
   document.getElementById('noteTitle').textContent = `📝 הערה: ${item.name}`;
   noteText.value = noteOf(item);
+  document.getElementById('noteViewText').textContent = noteText.value;
   notePinned.checked = item.notesPinned === true;
+  const isNew = !noteText.value;
+  setNoteEditing(isNew);
   noteOverlay.style.display = 'flex';
-  noteText.focus();
+  (isNew ? noteText : document.getElementById('noteCancel')).focus();
 }
 function closeNote() { noteOverlay.style.display = 'none'; notingId = null; }
 document.getElementById('noteCancel').onclick = closeNote;
@@ -1925,7 +1946,7 @@ document.getElementById('noteSave').onclick = () => {
   const item = items.find(i => i.id === notingId);
   closeNote();
   if (!item) return;
-  const change = setNote(item, noteText.value);
+  const change = noteView.hidden ? setNote(item, noteText.value) : '';   // reading only: the text stays as it is
   const pin = notePinned.checked && !!noteOf(item);
   if (!change && pin === (item.notesPinned === true)) return;
   if (pin) item.notesPinned = true; else delete item.notesPinned;
