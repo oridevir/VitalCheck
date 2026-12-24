@@ -640,7 +640,7 @@
     margin: 12px 0 4px;
   }
 
-  .modal input, .modal select {
+  .modal input, .modal select, .modal textarea {
     width: 100%;
     padding: 10px 12px;
     border: 1px solid var(--line);
@@ -648,6 +648,9 @@
     font-size: 14px;
   }
 
+  .modal textarea { display: block; height: auto; min-height: 64px; resize: vertical; font-family: inherit; line-height: 1.5; }
+  /* Optional note, small, under the item name */
+  .item-note { margin-top: 3px; font-size: 12.5px; font-weight: 400; line-height: 1.5; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
   .modal .modal-actions {
     margin-top: 22px;
     display: flex;
@@ -978,7 +981,7 @@
           <button type="button" id="startOverBtn">🔄 התחל מהתחלה</button>
         </div>
       </div>
-      <input type="search" id="searchInput" placeholder="חיפוש לפי שם או קטגוריה..." aria-label="חיפוש לפי שם פריט או קטגוריה" />
+      <input type="search" id="searchInput" placeholder="חיפוש פריט או הערה..." aria-label="חיפוש לפי שם פריט, קטגוריה או הערה" />
       <button class="primary" id="addItemBtn">+ הוספת פריט</button>
     </div>
     <div class="tb-group tb-left">
@@ -1101,6 +1104,8 @@
     <input type="text" id="modalNewCategory" placeholder="שם הקטגוריה החדשה" style="display:none; margin-top:8px;" />
     <label for="modalExpiry">תוקף (חודש/שנה) — השאר ריק אם אין תוקף. לדוגמה: 06/28</label>
     <input type="text" id="modalExpiry" placeholder="MM/YY" inputmode="numeric" maxlength="5" />
+    <label for="modalNotes">הערות (לא חובה)</label>
+    <textarea id="modalNotes" rows="2" maxlength="300"></textarea>
     <div class="modal-actions">
       <button id="modalCancel">ביטול</button>
       <button class="primary" id="modalSave">שמירה</button>
@@ -1349,6 +1354,10 @@ function nextItemId() {
 function itemLabel(i) {
   return `"${i.name}"` + (i.expiry ? ` (${formatExpiryShort(i.expiry)})` : '');
 }
+// Optional free text on an item (item.notes); the field exists only when there is a note
+function noteOf(i) {
+  return typeof i.notes === 'string' ? i.notes.replace(/\r\n?/g, '\n').trim() : '';
+}
 let categories = ['כללי'];
 let customTitleText = 'התיק שלי';
 let fileHandle = null;
@@ -1462,7 +1471,8 @@ function getVisibleItems() {
 
 
   let filtered = items.filter(item => {
-    if (q && !item.name.toLowerCase().includes(q) && !item.category.toLowerCase().includes(q)) return false;
+    if (q && !item.name.toLowerCase().includes(q) && !item.category.toLowerCase().includes(q) &&
+        !noteOf(item).toLowerCase().includes(q)) return false;
     if (catF && item.category !== catF) return false;
     if (selectedStatuses.size && !selectedStatuses.has(getStatus(item.expiry))) return false;
     return true;
@@ -1506,6 +1516,14 @@ function render() {
     const tdName = document.createElement('td');
     tdName.setAttribute('data-label', 'שם הפריט');
     tdName.textContent = item.name;
+    const note = noteOf(item);
+    if (note) {
+      const noteEl = document.createElement('div');
+      noteEl.className = 'item-note';
+      noteEl.dir = 'auto';
+      noteEl.textContent = note;
+      tdName.appendChild(noteEl);
+    }
 
     const tdQty = document.createElement('td');
     tdQty.setAttribute('data-label', 'כמות');
@@ -1664,6 +1682,7 @@ const modalCategory = document.getElementById('modalCategory');
 const modalNewCategory = document.getElementById('modalNewCategory');
 const modalExpiry = document.getElementById('modalExpiry');
 const modalQuantity = document.getElementById('modalQuantity');
+const modalNotes = document.getElementById('modalNotes');
 
 modalQuantity.addEventListener('input', () => {
   modalQuantity.value = modalQuantity.value.replace(/\D/g, '').slice(0, 4);
@@ -1711,12 +1730,14 @@ function openModal(id) {
     modalQuantity.value = item.quantity == null ? '' : item.quantity;
     refreshModalCategorySelect(item.category);
     modalExpiry.value = expiryToInputValue(item.expiry);
+    modalNotes.value = noteOf(item);
   } else {
     modalTitle.textContent = 'הוספת פריט';
     modalName.value = '';
     modalQuantity.value = '';
     refreshModalCategorySelect(null);
     modalExpiry.value = '';
+    modalNotes.value = '';
   }
   modalOverlay.style.display = 'flex';
   modalName.focus();
@@ -1783,6 +1804,7 @@ document.getElementById('modalSave').onclick = async () => {
     editingId = savedId;
   }
   if (modalCategory.value === '__new__' && !categories.includes(category)) categories.push(category);
+  const notes = noteOf({ notes: modalNotes.value });
 
   if (editingId) {
     const item = items.find(i => i.id === editingId);
@@ -1791,10 +1813,17 @@ document.getElementById('modalSave').onclick = async () => {
     if ((item.quantity ?? null) !== quantity) changes.push(`כמות: ${item.quantity ?? '—'} ← ${quantity ?? '—'}`);
     if ((item.expiry || null) !== expiry) changes.push(`תוקף: ${item.expiry ? formatExpiryShort(item.expiry) : '—'} ← ${expiry ? formatExpiryShort(expiry) : '—'}`);
     if (item.category !== category) changes.push(`קטגוריה: ${item.category} ← ${category}`);
+    // The log says only that the note changed, not what it says
+    const oldNotes = noteOf(item);
+    if (oldNotes !== notes) {
+      changes.push(!oldNotes ? 'נוספה הערה' : !notes ? 'ההערה נמחקה' : 'ההערה עודכנה');
+      if (notes) item.notes = notes; else delete item.notes;
+    }
     item.name = name; item.category = category; item.expiry = expiry; item.quantity = quantity;
     if (changes.length) logChange(`עודכן "${name}": ${changes.join(', ')}`);
   } else {
     const added = { id: nextItemId(), name, quantity, category, expiry };
+    if (notes) added.notes = notes;
     items.push(added);
     logChange(`נוסף ${itemLabel(added)}`);
   }
@@ -4001,13 +4030,13 @@ function buildExcel(list) {
   const x = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
   const col = i => String.fromCharCode(65 + i);
-  // style ids (styles.xml cellXfs): 0 normal, 1 header, 2 date, 3-6 status colors
+  // style ids (styles.xml cellXfs): 0 normal, 1 header, 2 date, 3-6 status colors, 7 wrapped text
   const STATUS_STYLE = { danger: 3, warn: 4, ok: 5, good: 6, none: 0 };
   const serial = e => { const [y, m] = e.split('-').map(Number); return (Date.UTC(y, m - 1, 1) - Date.UTC(1899, 11, 30)) / 86400000; };
   const str = (ref, v, st = 0) => `<c r="${ref}" t="inlineStr"${st ? ` s="${st}"` : ''}><is><t xml:space="preserve">${x(v)}</t></is></c>`;
   const num = (ref, v, st = 0) => `<c r="${ref}"${st ? ` s="${st}"` : ''}><v>${v}</v></c>`;
 
-  const head = ['שם הפריט', 'קטגוריה', 'כמות', 'תוקף', 'מצב', 'חודש לאחרונה'];
+  const head = ['שם הפריט', 'קטגוריה', 'כמות', 'תוקף', 'מצב', 'חודש לאחרונה', 'הערות'];
   const rows = [`<row r="1">${head.map((h, i) => str(col(i) + 1, h, 1)).join('')}</row>`];
   list.forEach((it, k) => {
     const r = k + 2, st = getStatus(it.expiry);
@@ -4017,16 +4046,17 @@ function buildExcel(list) {
       (it.quantity == null ? '' : num('C' + r, it.quantity)) +
       (it.expiry ? num('D' + r, serial(it.expiry), 2) : str('D' + r, 'ללא תוקף')) +
       str('E' + r, statusLabel(st, it.expiry), STATUS_STYLE[st]) +
-      (renewed ? str('F' + r, renewed) : '') + '</row>');
+      (renewed ? str('F' + r, renewed) : '') +
+      (noteOf(it) ? str('G' + r, noteOf(it), 7) : '') + '</row>');
   });
   const last = list.length + 1;
-  const widths = [38, 18, 8, 12, 20, 14];
+  const widths = [38, 18, 8, 12, 20, 14, 40];
   const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
 <cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>
 <sheetData>${rows.join('')}</sheetData>
-<autoFilter ref="A1:F${last}"/>
+<autoFilter ref="A1:G${last}"/>
 </worksheet>`;
   const fill = rgb => `<fill><patternFill patternType="solid"><fgColor rgb="FF${rgb}"/><bgColor indexed="64"/></patternFill></fill>`;
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -4036,7 +4066,7 @@ function buildExcel(list) {
 <fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill('0F2244')}${fill('FBD6D2')}${fill('FDE2C5')}${fill('FDF6C9')}${fill('E0F4EC')}</fills>
 <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="7">
+<cellXfs count="8">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right"/></xf>
 <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="right"/></xf>
 <xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="right"/></xf>
@@ -4044,6 +4074,7 @@ function buildExcel(list) {
 <xf numFmtId="0" fontId="0" fillId="4" borderId="0" xfId="0" applyFill="1" applyAlignment="1"><alignment horizontal="right"/></xf>
 <xf numFmtId="0" fontId="0" fillId="5" borderId="0" xfId="0" applyFill="1" applyAlignment="1"><alignment horizontal="right"/></xf>
 <xf numFmtId="0" fontId="0" fillId="6" borderId="0" xfId="0" applyFill="1" applyAlignment="1"><alignment horizontal="right"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right" vertical="top" wrapText="1"/></xf>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
