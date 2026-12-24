@@ -40,22 +40,25 @@ const NOTE = 'נמצא במגירה השנייה <b>"דחוף"</b> & עוד\nל�
   ok(JSON.stringify(item(d, 'item_002')) === JSON.stringify(kit.items[1]), 'other items unchanged, no notes field');
   ok(d.log[0].text.includes('נוספה הערה') && !JSON.stringify(d.log).includes('Medtechnica'), 'log records the change without the note text');
   const R = row('סליין 10 מ"ל');
-  ok(await p.locator('.note-btn').count() === 1 && await p.locator('.item-note').count() === 0, 'by default only a marker, on the item that has a note');
-  if (D) await p.screenshot({ path: `${D}/notes-marker-${dev ? 'phone' : 'desktop'}.png` });
+  const noteWin = async (note, pin) => { await R.locator('.note-btn').click(); if (note !== null) await p.fill('#noteText', note); await p.setChecked('#notePinned', pin); await p.click('#noteSave'); };
+  ok(await p.locator('.note-btn.has-note').count() === 1 && await p.locator('.item-note').count() === 0, 'by default the text is hidden; the button of the item with a note is highlighted');
   let before = S.files[id].text;
   await R.locator('.note-btn').click();
-  ok(await R.locator('.item-note').textContent() === NOTE && await p.locator('.item-note b').count() === 0, 'note shown on click, as plain text');
-  ok(await R.locator('.note-btn').evaluate(e => e === document.activeElement), 'keyboard focus stays on the marker');
-  await R.locator('.note-btn').click();
-  ok(await p.locator('.item-note').count() === 0 && (await saved()) && S.files[id].text === before, 'second click hides it; viewing changes nothing in the file');
-  await R.locator('.note-btn').click(); await R.locator('.note-pin').click(); d = await saved();
-  ok(item(d, 'item_001').notesPinned === true && await R.locator('.item-note').isVisible() && await R.locator('.note-pin').count() === 0, 'pinned: always shown, saved in the file');
+  ok(await p.inputValue('#noteText') === NOTE && !(await p.isChecked('#notePinned')), 'note window shows the note, checkbox off by default');
+  if (D) await p.screenshot({ path: `${D}/notes-window-${dev ? 'phone' : 'desktop'}.png` });
+  await p.fill('#noteText', 'לא לשמור'); await p.click('#noteCancel'); await saved();
+  await noteWin(null, false); await saved();
+  ok(S.files[id].text === before, 'cancel, or saving without a change, leaves the file as it was');
+  await noteWin(null, true); d = await saved();
+  ok(item(d, 'item_001').notesPinned === true && await R.locator('.item-note').textContent() === NOTE && await p.locator('.item-note b').count() === 0, 'checkbox on: shown by the name as plain text, saved in the file');
   await p.reload(); await p.waitForSelector('#tableBody tr');
-  ok(await R.locator('.item-note').isVisible(), 'still pinned after reopening');
-  await R.locator('.note-btn').click(); await R.locator('.note-pin').click(); d = await saved();
-  ok(!('notesPinned' in item(d, 'item_001')) && await p.locator('.item-note').count() === 0, 'unpinned: back to a marker only');
-  await R.locator('.note-btn').click(); await R.locator('.note-pin').click(); await saved();
-  if (D) await p.screenshot({ path: `${D}/notes-list-${dev ? 'phone' : 'desktop'}.png` });
+  ok(await R.locator('.item-note').isVisible(), 'still shown after reopening');
+  await noteWin('זמני', false); d = await saved();
+  ok(item(d, 'item_001').notes === 'זמני' && !('notesPinned' in item(d, 'item_001')) && await p.locator('.item-note').count() === 0 && d.log[0].text.includes('ההערה עודכנה') && !d.log[0].text.includes('זמני'), 'text edited and checkbox off: hidden again, logged without the text');
+  await noteWin('', true); d = await saved();
+  ok(!('notes' in item(d, 'item_001')) && !('notesPinned' in item(d, 'item_001')) && await p.locator('.note-btn.has-note').count() === 0, 'empty note: both fields removed, button back to normal');
+  await noteWin(NOTE, true); d = await saved();
+  ok(item(d, 'item_001').notes === NOTE && d.log[0].text.includes('נוספה הערה'), 'note added from the note window');
 
   await p.fill('#searchInput', 'medtech');
   ok(await p.locator('#tableBody tr').count() === 1, 'search finds text in a note');
@@ -63,7 +66,6 @@ const NOTE = 'נמצא במגירה השנייה <b>"דחוף"</b> & עוד\nל�
 
   await row('סליין 10 מ"ל').locator('.edit-btn').click();
   ok(await p.inputValue('#modalNotes') === NOTE, 'edit window shows the note');
-  if (D) await p.screenshot({ path: `${D}/notes-window-${dev ? 'phone' : 'desktop'}.png` });
   await p.focus('#modalNotes'); await p.keyboard.press('End'); await p.keyboard.press('Enter');
   ok(await p.isVisible('#modalOverlay'), 'Enter in the note is a new line, not save');
   await p.click('#modalCancel');

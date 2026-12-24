@@ -526,6 +526,8 @@
 
   .actions-cell { display: flex; gap: 6px; white-space: nowrap; }
   .actions-cell button { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+  /* Four buttons don't fit in one row on a tablet or a very small phone */
+  @media (max-width: 960px) { .actions-cell { flex-wrap: wrap; } }
   .renew-btn { border-color: var(--teal-dark); color: #0b5e46; font-weight: 700; }
   .renew-btn:hover { background: var(--good); }
   .renew-info { margin: 0 0 4px; color: var(--muted); font-size: 14px; line-height: 1.6; }
@@ -649,11 +651,10 @@
   }
 
   .modal textarea { display: block; height: auto; min-height: 64px; resize: vertical; font-family: inherit; line-height: 1.5; }
-  /* Optional note: a small marker beside the item name. The text shows on click, or always when pinned */
-  .note-btn, .note-pin { font-family: inherit; font-size: 12px; font-weight: 500; line-height: 1.3; color: var(--navy); background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px 9px; cursor: pointer; white-space: nowrap; }
-  .note-btn { margin-inline-start: 8px; vertical-align: middle; }
-  .note-btn[aria-expanded="true"] { border-color: var(--teal); }
-  .note-pin { margin-top: 6px; }
+  /* Optional note. The button in the actions column is highlighted when the item has a note */
+  .note-btn.has-note { background: #fff4c2; border-color: #d9a900; color: #5c4700; font-weight: 600; }
+  .modal .check-row { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 14px; color: var(--ink, #1f2937); cursor: pointer; }
+  .modal .check-row input { width: 20px; height: 20px; margin: 0; padding: 0; flex: none; accent-color: var(--teal); }
   .item-note { margin-top: 3px; font-size: 12.5px; font-weight: 400; line-height: 1.5; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
   .modal .modal-actions {
     margin-top: 22px;
@@ -883,7 +884,6 @@
     }
 
     /* Modal */
-    .note-btn, .note-pin { padding: 8px 12px; }
     .modal { width: calc(100vw - 20px); max-height: 90vh; overflow-y: auto; }
 
     /* Summary footer: same flowing row style as desktop, just wrapping */
@@ -1119,6 +1119,19 @@
 </div>
 
 <!-- Renew modal: new expiry (and quantity) for an item that was replaced -->
+<div class="modal-overlay" id="noteModalOverlay" style="display:none;">
+  <div class="modal">
+    <h2 id="noteTitle">📝 הערה</h2>
+    <label for="noteText">הערה (אפשר להשאיר ריק)</label>
+    <textarea id="noteText" rows="4" maxlength="300"></textarea>
+    <label class="check-row"><input type="checkbox" id="notePinned" /> להציג ליד שם הפריט ברשימה</label>
+    <div class="modal-actions">
+      <button id="noteCancel">ביטול</button>
+      <button class="primary" id="noteSave">שמירה</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="renewModalOverlay" style="display:none;">
   <div class="modal">
     <h2 id="renewTitle">🔄 חידוש פריט</h2>
@@ -1362,7 +1375,7 @@ function itemLabel(i) {
   return `"${i.name}"` + (i.expiry ? ` (${formatExpiryShort(i.expiry)})` : '');
 }
 // Optional free text on an item (item.notes); the field exists only when there is a note
-// item.notesPinned (true or absent): the note always shows in the list
+// item.notesPinned (true or absent): the note shows under the item name in the list
 function noteOf(i) {
   return typeof i.notes === 'string' ? i.notes.replace(/\r\n?/g, '\n').trim() : '';
 }
@@ -1374,7 +1387,6 @@ function setNote(item, text) {
   else { delete item.notes; delete item.notesPinned; }
   return !old ? 'נוספה הערה' : !notes ? 'ההערה נמחקה' : 'ההערה עודכנה';
 }
-const openNotes = new Set();   // ids of notes opened by a click (this window only, not saved)
 let categories = ['כללי'];
 let customTitleText = 'התיק שלי';
 let fileHandle = null;
@@ -1517,44 +1529,6 @@ function getVisibleItems() {
   return filtered;
 }
 
-// The note marker beside the name, and the note itself when it is open or pinned
-function addNoteTo(td, item) {
-  const pinned = item.notesPinned === true, open = openNotes.has(item.id);
-  const redraw = cls => {
-    render();
-    const again = document.getElementById(`note-${item.id}`);
-    const row = again && again.closest('tr');
-    (row && (row.querySelector(cls) || row.querySelector('.note-btn')) || searchInput).focus({ preventScroll: true });
-  };
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'note-btn';
-  btn.id = `note-${item.id}`;
-  btn.textContent = '📝 הערה';
-  btn.setAttribute('aria-label', `הערה: ${item.name}`);
-  btn.setAttribute('aria-expanded', String(open));
-  btn.onclick = () => { if (open) openNotes.delete(item.id); else openNotes.add(item.id); redraw('.note-btn'); };
-  td.appendChild(btn);
-  if (!open && !pinned) return;
-  const text = document.createElement('div');
-  text.className = 'item-note';
-  text.dir = 'auto';
-  text.textContent = noteOf(item);
-  td.appendChild(text);
-  if (!open) return;
-  const pin = document.createElement('button');
-  pin.type = 'button';
-  pin.className = 'note-pin';
-  pin.textContent = pinned ? 'הסתר מהרשימה' : '📌 הצג תמיד ברשימה';
-  pin.onclick = () => {
-    if (pinned) delete item.notesPinned; else item.notesPinned = true;
-    openNotes.delete(item.id);
-    redraw('.note-btn');
-    autoSave();
-  };
-  td.appendChild(pin);
-}
-
 function render() {
   const filtered = getVisibleItems();
   tableBody.innerHTML = '';
@@ -1571,7 +1545,14 @@ function render() {
     const tdName = document.createElement('td');
     tdName.setAttribute('data-label', 'שם הפריט');
     tdName.textContent = item.name;
-    if (noteOf(item)) addNoteTo(tdName, item);
+    const note = noteOf(item);
+    if (note && item.notesPinned === true) {
+      const noteEl = document.createElement('div');
+      noteEl.className = 'item-note';
+      noteEl.dir = 'auto';
+      noteEl.textContent = note;
+      tdName.appendChild(noteEl);
+    }
 
     const tdQty = document.createElement('td');
     tdQty.setAttribute('data-label', 'כמות');
@@ -1597,12 +1578,15 @@ function render() {
     tdActions.innerHTML = `<div class="actions-cell">
         <button class="renew-btn">🔄 חידוש</button>
         <button class="edit-btn">ערוך</button>
+        <button class="note-btn${note ? ' has-note' : ''}">${note ? '📝' : '+'} הערה</button>
         <button class="danger-btn delete-btn">מחק</button>
       </div>`;
     tdActions.querySelector('.edit-btn').setAttribute('aria-label', `עריכת ${item.name}`);
     tdActions.querySelector('.delete-btn').setAttribute('aria-label', `מחיקת ${item.name}`);
     tdActions.querySelector('.renew-btn').setAttribute('aria-label', `חידוש ${item.name}`);
     tdActions.querySelector('.renew-btn').onclick = () => openRenew(item.id);
+    tdActions.querySelector('.note-btn').setAttribute('aria-label', note ? `יש הערה: ${item.name}` : `הוספת הערה: ${item.name}`);
+    tdActions.querySelector('.note-btn').onclick = () => openNote(item.id);
     tdActions.querySelector('.edit-btn').onclick = () => openModal(item.id);
     tdActions.querySelector('.delete-btn').onclick = () => deleteItem(item.id);
 
@@ -1918,6 +1902,37 @@ function showToast(text, onUndo) {
   toastTimer = setTimeout(hideToast, onUndo ? 8000 : 3000);
 }
 function hideToast() { clearTimeout(toastTimer); toastEl.hidden = true; }
+
+/* ---------- Note window: the text, and whether it shows in the list ---------- */
+const noteOverlay = document.getElementById('noteModalOverlay');
+const noteText = document.getElementById('noteText');
+const notePinned = document.getElementById('notePinned');
+let notingId = null;
+function openNote(id) {
+  const item = items.find(i => i.id === id);
+  if (!item) return;
+  notingId = id;
+  document.getElementById('noteTitle').textContent = `📝 הערה: ${item.name}`;
+  noteText.value = noteOf(item);
+  notePinned.checked = item.notesPinned === true;
+  noteOverlay.style.display = 'flex';
+  noteText.focus();
+}
+function closeNote() { noteOverlay.style.display = 'none'; notingId = null; }
+document.getElementById('noteCancel').onclick = closeNote;
+closeOnBackdrop(noteOverlay, closeNote);
+document.getElementById('noteSave').onclick = () => {
+  const item = items.find(i => i.id === notingId);
+  closeNote();
+  if (!item) return;
+  const change = setNote(item, noteText.value);
+  const pin = notePinned.checked && !!noteOf(item);
+  if (!change && pin === (item.notesPinned === true)) return;
+  if (pin) item.notesPinned = true; else delete item.notesPinned;
+  if (change) logChange(`עודכן "${item.name}": ${change}`);
+  render();
+  autoSave();
+};
 
 /* ---------- Renew: the item was replaced with a new one ----------
    Only the expiry (and optionally the quantity) changes. The date of the
